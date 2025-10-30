@@ -1,0 +1,102 @@
+version: '3.9'
+
+services:
+  app-a:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_DIR: app-a
+    container_name: cap-app-a
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - POSTGRES_URI=postgres://postgres:postgres@postgres:5432/capdb
+      - MONGO_CP_URI=mongodb://mongo-cp:27017/cap_cp?replicaSet=rs0
+      - MONGO_AP_URI=mongodb://mongo-ap:27017/cap_ap
+      - SHARED_STATE_PATH=/shared/state
+    ports:
+      - "3000:3000"
+    depends_on:
+      - postgres
+      - mongo-cp
+      - mongo-ap
+    volumes:
+      - shared-state:/shared
+
+  app-b:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_DIR: app-b
+    container_name: cap-app-b
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - POSTGRES_URI=postgres://postgres:postgres@postgres:5432/capdb
+      - MONGO_CP_URI=mongodb://mongo-cp:27017/cap_cp?replicaSet=rs0
+      - MONGO_AP_URI=mongodb://mongo-ap:27017/cap_ap
+      - SHARED_STATE_PATH=/shared/state
+    ports:
+      - "4000:4000"
+    depends_on:
+      - postgres
+      - mongo-cp
+      - mongo-ap
+    volumes:
+      - shared-state:/shared
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: cap-postgres
+    environment:
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_USER=postgres
+      - POSTGRES_DB=capdb
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-sql:/docker-entrypoint-initdb.d
+
+  mongo-cp:
+    image: mongo:6.0
+    container_name: cap-mongo-cp
+    command: ["bash", "-c", "mongod --replSet rs0 --bind_ip_all"]
+    ports:
+      - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - mongo-cp-data:/data/db
+
+  mongo-ap:
+    image: mongo:6.0
+    container_name: cap-mongo-ap
+    command: ["bash", "-c", "mongod --bind_ip_all"]
+    ports:
+      - "27018:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--port", "27017", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - mongo-ap-data:/data/db
+
+volumes:
+  pgdata:
+  mongo-cp-data:
+  mongo-ap-data:
+  shared-state:
+
+
